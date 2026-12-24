@@ -1,0 +1,33 @@
+﻿services:
+  broker:
+    image: eclipse-mosquitto:2
+    container_name: iot-mqtt-broker
+    ports:
+      - "1884:1883"
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+    restart: unless-stopped
+
+  detector:
+    build: ./detector
+    container_name: iot-anomaly-detector
+    depends_on:
+      - broker
+    environment:
+      - MQTT_HOST=broker
+      - MQTT_PORT=1883
+    volumes:
+      - ./logs:/app/logs
+    restart: unless-stopped
+
+  simulator:
+    build: ./simulator
+    container_name: iot-sensor-simulator
+    depends_on:
+      - broker
+      - detector
+    environment:
+      - MQTT_HOST=broker
+      - MQTT_PORT=1883
+      - ANOMALY_MODE=true
+    restart: unless-stopped
