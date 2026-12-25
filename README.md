@@ -1,11 +1,6 @@
 # MQTT-IoT-Guardian 📡🛡️
 
-[![Python](https://img.shields.io/badge/Python-3.11-3776AB?style=flat&logo=python&logoColor=white)](https://www.python.org/)
-[![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=flat&logo=docker&logoColor=white)](https://www.docker.com/)
-[![Eclipse Mosquitto](https://img.shields.io/badge/Broker-Eclipse%20Mosquitto%202-3C5280?style=flat)](https://mosquitto.org/)
-[![MQTT](https://img.shields.io/badge/Protocol-MQTT%20v3.1.1%20%2F%20v5-660066?style=flat)](https://mqtt.org/)
-
-A containerized **IoT telemetry monitoring and lightweight anomaly detection** lab built with **Eclipse Mosquitto**, **Python (`paho-mqtt`)**, and **Docker Compose**. It simulates multi-sensor IoT devices, injects realistic faults and unauthorized publishes, and detects anomalies in real time with structured JSON Lines logging.
+A containerized **IoT telemetry monitoring and lightweight anomaly detection** lab built with **Eclipse Mosquitto**, **Python (`paho-mqtt`)**, and **Docker Compose**. It secures all broker communication with **TLSv1.3 encryption** and **username/password authentication**, simulates multi-sensor IoT devices, injects realistic faults and unauthorized publishes, and detects anomalies in real time with structured JSON Lines logging.
 
 ---
 
@@ -14,23 +9,26 @@ A containerized **IoT telemetry monitoring and lightweight anomaly detection** l
 ```mermaid
 flowchart LR
     subgraph Docker Network
-        Sim["Sensor Simulator<br/>(sensor_sim.py)"] -- "iot/farm/*/telemetry<br/>(Normal & Range Anomalies)" --> Broker(("Eclipse Mosquitto<br/>Broker :1883"))
+        Cert["cert-init<br/>(alpine/openssl)"] -. "Generates CA &<br/>Server Certs" .-> Broker(("Eclipse Mosquitto<br/>Broker :8883 (TLSv1.3)"))
+        Sim["Sensor Simulator<br/>(sensor_sim.py)"] -- "TLSv1.3 + Auth<br/>iot/farm/*/telemetry" --> Broker
         Sim -. "iot/admin/override<br/>(Unauthorized Topic)" .-> Broker
-        Broker -- "Subscribes: iot/#" --> Det["Anomaly Detector<br/>(monitor_detect.py)"]
+        Broker -- "TLSv1.3 + Auth<br/>Subscribes: iot/#" --> Det["Anomaly Detector<br/>(monitor_detect.py)"]
     end
     Det -- "Writes JSONL" --> Logs[("logs/alerts.jsonl")]
-    Host["External MQTT Client<br/>(localhost:1884)"] -.-> Broker
+    Host["External MQTT Client<br/>(localhost:8884 TLS)"] -.-> Broker
 ```
 
 ---
 
 ## ✨ Key Features
 
+- **TLSv1.3 Encrypted Transport:** Automatically generates a self-signed CA and broker server certificate on first launch via an `alpine/openssl` init container (`cert-init`).
+- **Authenticated Access:** Disables anonymous access (`allow_anonymous false`) and enforces dedicated credentials (`detector_user`, `sim_user`) via `.env` and `mosquitto_passwd`.
 - **Unauthorized Topic Detection:** Flags any message published outside the approved topic pattern (`iot/farm/*/telemetry`), such as rogue commands on `iot/admin/override`.
 - **Sensor Threshold Validation:** Continuously checks `temperature_c`, `ph`, and `dissolved_oxygen` against safe operating bounds.
 - **Traffic Spike / Flood Detection:** Uses a sliding 10-second window per topic to catch abnormal burst rates (`> 15 msgs / 10s`).
 - **Malformed Payload Resilience:** Catches invalid JSON payloads and logs an alert without crashing the subscriber loop.
-- **Zero-Conflict Port Mapping:** Exposes Mosquitto on host port `1884` (`1884:1883`) to avoid clashing with any local Mosquitto service.
+- **Zero-Conflict Port Mapping:** Exposes Mosquitto TLS on host port `8884` (`8884:8883`).
 
 ---
 
@@ -38,9 +36,12 @@ flowchart LR
 
 ```text
 MQQT-IOT-GUARDIAN/
-├── docker-compose.yml        # Orchestrates broker, detector, and simulator
+├── docker-compose.yml        # Orchestrates cert-init, broker, detector, and simulator
+├── .env                      # Local MQTT credentials (ignored by Git)
+├── certs/
+│   └── generate_certs.sh     # Generates CA and broker TLS certs (keys/certs ignored by Git)
 ├── mosquitto/
-│   └── mosquitto.conf        # Mosquitto broker configuration
+│   └── mosquitto.conf        # Mosquitto TLSv1.3 & auth configuration
 ├── simulator/
 │   ├── Dockerfile
 │   ├── requirements.txt
@@ -60,24 +61,39 @@ MQQT-IOT-GUARDIAN/
 ### Prerequisites
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/) (or Docker Engine + Docker Compose v2)
 
-### 1. Clone & Launch
+### 1. Clone & Configure Credentials
 ```bash
 git clone https://github.com/MohamedDardek/MQQT-IOT-GUARDIAN.git
 cd MQQT-IOT-GUARDIAN
+```
+
+Create a `.env` file in the root directory (never commit this file to Git):
+```env
+MQTT_DETECTOR_USER=detector_user
+MQTT_DETECTOR_PASS=YourStrongDetectorPass!
+MQTT_SIM_USER=sim_user
+MQTT_SIM_PASS=YourStrongSimPass!
+```
+
+### 2. Launch the Lab
+```bash
 docker compose up --build
 ```
 
-### 2. Sample Console Output
+### 3. Sample Console Output
 ```text
-iot-mqtt-broker       | Opening ipv4 listen socket on port 1883.
-iot-anomaly-detector  | [DETECTOR] Connected to broker:1883 (rc=Success). Subscribing to iot/#
-iot-sensor-simulator  | [SIM] Connected to MQTT broker at broker:1883 (anomaly_mode=True)
-iot-sensor-simulator  | [SIM] Published normal telemetry -> iot/farm/sensor-tank-01/telemetry
+iot-cert-init         | [CERTS] Generating CA and broker server certificates...
+iot-cert-init         | [CERTS] Done!
+iot-mqtt-broker       | Opening ipv4 listen socket on port 8883.
+iot-mqtt-broker       | New client connected from 172.20.0.3:43455 as iot-anomaly-detector (p4, c1, k60, u'detector_user').
+iot-mqtt-broker       | Client iot-anomaly-detector negotiated TLSv1.3 cipher TLS_AES_256_GCM_SHA384
+iot-anomaly-detector  | [DETECTOR] Connected to broker:8883 (rc=Success). Subscribing to iot/#
+iot-sensor-simulator  | [SIM] Connected to MQTT broker at broker:8883 (anomaly_mode=True)
 iot-sensor-simulator  | [SIM] Injecting UNAUTHORIZED TOPIC on iot/admin/override: {'cmd': 'REBOOT_ALL', 'source': 'unknown-node-99'}
 iot-anomaly-detector  | [ALERT] [UNAUTHORIZED_TOPIC] iot/admin/override -> Unexpected payload: {"cmd": "REBOOT_ALL", "source": "unknown-node-99"}
 ```
 
-### 3. Stop the Lab
+### 4. Stop the Lab
 ```bash
 docker compose down
 ```
@@ -99,12 +115,14 @@ Alerts are persisted on the host at `logs/alerts.jsonl` (ignored by Git via `.gi
 ---
 
 ## 🛠️ Roadmap
-- [x] Add TLS/SSL encryption and username/password authentication to Mosquitto
+
+- [x] Add TLSv1.3 encryption and username/password authentication to Mosquitto
 - [ ] Add a lightweight web dashboard (Flask/WebSockets) for live alert visualization
 - [ ] Add Prometheus/Grafana metrics export for throughput and alert counts
 
 ---
 
 ## 👤 Author
+
 **Mohamed Dardek** — 5th-Year Network Engineering Student  
 [GitHub](https://github.com/MohamedDardek)
