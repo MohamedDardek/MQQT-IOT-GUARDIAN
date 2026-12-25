@@ -1,4 +1,10 @@
-﻿__pycache__/
+__pycache__/
 *.pyc
 logs/
 .env
+certs/*.key
+certs/*.crt
+certs/*.csr
+certs/*.srl
+certs/*.cnf
+mosquitto/passwd

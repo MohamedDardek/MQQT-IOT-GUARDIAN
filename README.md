@@ -99,7 +99,7 @@ Alerts are persisted on the host at `logs/alerts.jsonl` (ignored by Git via `.gi
 ---
 
 ## 🛠️ Roadmap
-- [ ] Add TLS/SSL encryption and username/password authentication to Mosquitto
+- [x] Add TLS/SSL encryption and username/password authentication to Mosquitto
 - [ ] Add a lightweight web dashboard (Flask/WebSockets) for live alert visualization
 - [ ] Add Prometheus/Grafana metrics export for throughput and alert counts
 

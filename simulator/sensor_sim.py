@@ -11,6 +11,9 @@ import paho.mqtt.client as mqtt
 
 HOST = os.getenv("MQTT_HOST", "localhost")
 PORT = int(os.getenv("MQTT_PORT", "1884"))
+MQTT_USER = os.getenv("MQTT_USER")
+MQTT_PASS = os.getenv("MQTT_PASS")
+MQTT_CA_CERT = os.getenv("MQTT_CA_CERT")
 ANOMALY_MODE = os.getenv("ANOMALY_MODE", "true").lower() == "true"
 
 DEVICES = ["sensor-tank-01", "sensor-tank-02"]
@@ -36,6 +39,10 @@ def make_payload(device_id: str, anomalous: bool = False) -> dict:
 
 def main():
     client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="iot-sim-pub")
+    if MQTT_USER and MQTT_PASS:
+        client.username_pw_set(MQTT_USER, MQTT_PASS)
+    if MQTT_CA_CERT:
+        client.tls_set(ca_certs=MQTT_CA_CERT)
     client.connect(HOST, PORT, keepalive=60)
     client.loop_start()
     print(f"[SIM] Connected to MQTT broker at {HOST}:{PORT} (anomaly_mode={ANOMALY_MODE})")
